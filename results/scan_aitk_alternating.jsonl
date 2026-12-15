@@ -1,0 +1,6 @@
+{"lora": "solstice_stamp_000000250.safetensors", "base": 0.182933, "val": {"0.5": 0.141391, "0.75": 0.132118, "1": 0.129199, "1.25": 0.131589, "1.5": 0.138868}, "s_star": 1.0, "leak_mean_abs": 8.3, "leak_changed": 0.2004}
+{"lora": "solstice_stamp_000000500.safetensors", "base": 0.182933, "val": {"0.5": 0.134405, "0.75": 0.123742, "1": 0.119997, "1.25": 0.123059, "1.5": 0.131792}, "s_star": 1.0, "leak_mean_abs": 9.755, "leak_changed": 0.2155}
+{"lora": "solstice_stamp_000000750.safetensors", "base": 0.182933, "val": {"0.5": 0.129325, "0.75": 0.117389, "1": 0.11378, "1.25": 0.118442, "1.5": 0.130691}, "s_star": 1.0, "leak_mean_abs": 10.466, "leak_changed": 0.2386}
+{"lora": "solstice_stamp_000001000.safetensors", "base": 0.182933, "val": {"0.5": 0.127964, "0.75": 0.115787, "1": 0.111594, "1.25": 0.115034, "1.5": 0.125233}, "s_star": 1.0, "leak_mean_abs": 10.902, "leak_changed": 0.2442}
+{"lora": "solstice_stamp_000001250.safetensors", "base": 0.182933, "val": {"0.5": 0.126485, "0.75": 0.113302, "1": 0.108042, "1.25": 0.111073, "1.5": 0.121257}, "s_star": 1.0, "leak_mean_abs": 10.287, "leak_changed": 0.2456}
+{"lora": "solstice_stamp.safetensors", "base": 0.182933, "val": {"0.5": 0.127807, "0.75": 0.11531, "1": 0.109519, "1.25": 0.109694, "1.5": 0.115782}, "s_star": 1.0, "leak_mean_abs": 10.042, "leak_changed": 0.2478}

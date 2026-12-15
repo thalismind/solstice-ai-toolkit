@@ -1,0 +1,23 @@
+diff --git a/jobs/process/BaseSDTrainProcess.py b/jobs/process/BaseSDTrainProcess.py
+index 1cb3d3d..127ff80 100644
+--- a/jobs/process/BaseSDTrainProcess.py
++++ b/jobs/process/BaseSDTrainProcess.py
+@@ -2592,7 +2592,9 @@ class BaseSDTrainProcess(BaseTrainProcess):
+ 
+                 for b in range(self.train_config.gradient_accumulation):
+                     # keep track to alternate on an accumulation step for reg   
+-                    batch_step = step
++                    # alternate reg and training batches across the micro-batches of one step, so gradient_accumulation: 2
++                    # mixes one of each into every optimizer step (before, all micro-batches of a step were the same kind)
++                    batch_step = step * self.train_config.gradient_accumulation + b
+                     # don't do a reg step on sample or save steps as we dont want to normalize on those
+                     if batch_step % 2 == 0 and dataloader_reg is not None and not is_save_step and not is_sample_step:
+                         try:
+@@ -2626,7 +2628,6 @@ class BaseSDTrainProcess(BaseTrainProcess):
+                     else:
+                         batch = None
+                     batch_list.append(batch)
+-                    batch_step += 1
+ 
+                 # setup accumulation
+                 if self.train_config.gradient_accumulation_steps == -1:

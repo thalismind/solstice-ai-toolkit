@@ -1,0 +1,95 @@
+# Solstice-62M LoRA on the "postage stamp" style set, matching the reference train_lora.py run:
+#   train_lora.py train --checkpoint teacher.safetensors --config configs/d62-1211.json --data stamp/train \
+#     --trigger "postage stamp" --prior-dir stamp/prior --prior-frac 0.5 --val-frac 0.10 --val-max 64 \
+#     --eval-every 250 --lr 2e-4 --steps 1500 --rank 16 --blocks all+pix --batch 16 --warmup 100 --seed 0
+# Prepare the folders first (captions.jsonl -> .txt, and the same held-out split as --val-frac 0.10 --seed 0):
+#   python scripts/prepare_dataset.py stamp/train /path/to/aitk-data/stamp --val-frac 0.10 --seed 0
+#   python scripts/prepare_dataset.py stamp/prior /path/to/aitk-data/stamp/prior
+# The prior is an ai-toolkit regularisation dataset (is_reg): the toolkit alternates whole batches, a training batch
+# then a prior batch, so 1500 steps here are 750 training batches of 16 (12,000 training sprites seen, as in the
+# reference's 1500 batches of 8 training + 8 prior sprites).
+job: extension
+config:
+  name: solstice_stamp
+  process:
+    - type: diffusion_trainer
+      training_folder: output
+      device: cuda
+      trigger_word: postage stamp
+      performance_log_every: 50
+      network:
+        type: lora
+        linear: 16
+        linear_alpha: 16
+      save:
+        dtype: fp32            # train_lora.py's default; bf16 halves the file
+        save_every: 250
+        max_step_saves_to_keep: 10
+      datasets:
+        - folder_path: /path/to/aitk-data/stamp/train
+          caption_ext: txt
+          caption_dropout_rate: 0.1    # train_lora.py --p-empty
+          resolution: [32]
+          flip_x: false                # the model mirrors sprites itself (model_kwargs.flip), swapping left/right
+        - folder_path: /path/to/aitk-data/stamp/prior
+          caption_ext: txt
+          caption_dropout_rate: 0.1
+          resolution: [32]
+          is_reg: true                 # prior preservation: no trigger added
+          flip_x: false
+      train:
+        batch_size: 16
+        steps: 1500
+        gradient_accumulation: 1
+        train_unet: true
+        train_text_encoder: false
+        gradient_checkpointing: false
+        noise_scheduler: flowmatch
+        timestep_type: sigmoid         # logit-normal t, as train_lora.py
+        content_or_style: balanced
+        optimizer: adamw
+        optimizer_params:
+          weight_decay: 0.0
+          betas: [0.9, 0.99]
+        lr: 0.0002
+        lr_scheduler: constant_with_warmup
+        lr_scheduler_params:
+          num_warmup_steps: 100
+        max_grad_norm: 1.0
+        dtype: fp32                    # fp32 weights and inputs; the model runs bf16 autocast itself
+        cache_text_embeddings: false   # the model caches every caption's encoding in memory
+        disable_sampling: false
+        skip_first_sample: false
+      model:
+        arch: solstice
+        name_or_path: ThalisAI/solstice-62m-pixel-art   # or a local Solstice repository folder
+        quantize: false
+        quantize_te: false             # true: T5Gemma in fp8 (2.6 GB instead of 5.2 GB)
+        model_kwargs:
+          release: d62-1211
+          blocks: all+pix
+          layers: attn+mlp
+          seed: 0
+          val_dir: /path/to/aitk-data/stamp/val
+          val_max: 64
+      sample:
+        sampler: flowmatch
+        sample_every: 250
+        format: png
+        width: 256
+        height: 256
+        sample_steps: 30               # the teacher's 30 Heun steps
+        guidance_scale: 4
+        neg: ""
+        seed: 42
+        walk_seed: false
+        samples:
+          - prompt: "[trigger], round red apple with a brown stem and one green leaf, front view"
+          - prompt: "[trigger], steel longsword with a leather-wrapped grip, pointing up-right"
+          - prompt: "[trigger], orange cat with a white chest, sitting, side view, facing left"
+          - prompt: "[trigger], knight in steel plate armour with a sword and a round shield, standing, front view, facing the viewer"
+          - prompt: "round red apple with a brown stem and one green leaf, front view"
+          - prompt: "orange cat with a white chest, sitting, side view, facing left"
+meta:
+  name: "[name]"
+  version: "1.0"
