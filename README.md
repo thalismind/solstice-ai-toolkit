@@ -49,6 +49,25 @@ once (code, configs and `pytorch/<release>/teacher.safetensors`), or a local clo
 gated on Hugging Face: accept its terms and log in. You can also set `model_kwargs.text_encoder: t5gemma-fp8`, the
 ungated pre-quantised copy.
 
+## Docker
+
+A ready image with CUDA 13.2, ai-toolkit (web UI built) and this extension is published to GitHub Container Registry:
+
+```bash
+docker run --gpus all -p 8675:8675 -e HF_TOKEN=hf_... -v $PWD/workspace:/workspace \
+    ghcr.io/thalismind/solstice-ai-toolkit:latest
+```
+
+Then open http://localhost:8675. No model files are in the image: Solstice-62M and the text encoder download from
+Hugging Face the first time a job needs them, into `/workspace/cache/huggingface` (mount `/workspace` to keep them).
+`HF_TOKEN` is only needed for the gated T5Gemma-2b; with `model_kwargs.text_encoder: t5gemma-fp8` it can be left out.
+The host needs an NVIDIA driver with CUDA 13.2 support. Set `PUBLIC_KEY` to start an SSH server inside the container,
+and `AI_TOOLKIT_AUTH` to password-protect the UI if the port is reachable from other machines.
+
+The image is built by `.github/workflows/docker.yml` from `docker/Dockerfile`: `latest` and `sha-<commit>` from `main`,
+a version tag from each `v*` git tag. ai-toolkit is pinned to a tested commit (`AITK_COMMIT`); build with
+`--build-arg APPLY_REG_PATCH=1` to include the reg-batch patch described under Upstreaming.
+
 ## Data
 
 You need native 32x32 PNG sprites, each with a `.txt` caption next to it. Write the captions as plain descriptions
