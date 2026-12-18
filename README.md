@@ -1,3 +1,5 @@
+<img src="images/logo.png" alt="Solstice logo: a gold pixel-art sun" width="128" align="right">
+
 # Solstice-62M for ai-toolkit
 
 An [ai-toolkit](https://github.com/ostris/ai-toolkit) extension that adds **Solstice-62M**, a 32x32 pixel-art
