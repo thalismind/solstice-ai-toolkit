@@ -18,6 +18,22 @@ const setKw = (config: JobConfig, setJobConfig: (value: any, key: string) => voi
 
 const solsticeOptions: CustomModelOption[] = [
   {
+    label: 'Solstice release',
+    options: [
+      { value: 'd62-1211', label: 'd62-1211 (beta)' },
+      { value: 'd62-1224', label: 'd62-1224 (1.0)' },
+    ],
+    getValue: config => kw(config).release || 'd62-1211',
+    onChange: (value, config, setJobConfig) => setKw(config, setJobConfig, 'release', value),
+    doc: {
+      title: 'Solstice release',
+      description:
+        'Which teacher the LoRA is trained on (train_lora.py --model). A LoRA fits the release it was trained on ' +
+        'and that release\'s Turbo students. The model repo must contain the release: a local folder, or ' +
+        'model_kwargs.revision for a Hugging Face branch or tag.',
+    },
+  },
+  {
     label: 'LoRA blocks',
     options: [
       { value: 'all+pix', label: 'all+pix (default: every DiT block)' },
@@ -30,6 +46,22 @@ const solsticeOptions: CustomModelOption[] = [
     doc: {
       title: 'LoRA blocks',
       description: 'Which DiT blocks get adapters (train_lora.py --blocks). The released LoRAs use all+pix.',
+    },
+  },
+  {
+    label: 'LoRA layers',
+    options: [
+      { value: 'attn+mlp', label: 'attn+mlp (default: every attention and MLP linear)' },
+      { value: 'cross', label: 'cross (cross-attention only)' },
+      { value: 'cross+pixfull', label: 'cross+pixfull (cross-attention + full 32x32 pixel blocks)' },
+    ],
+    getValue: config => kw(config).layers || 'attn+mlp',
+    onChange: (value, config, setJobConfig) => setKw(config, setJobConfig, 'layers', value),
+    doc: {
+      title: 'LoRA layers',
+      description:
+        'Which linears get adapters (train_lora.py --layers). cross+pixfull, with all+pix blocks: cross-attention ' +
+        'everywhere plus every linear of the pixel blocks; less drift without the trigger, about a third of the file.',
     },
   },
   {
@@ -121,6 +153,12 @@ export const AI_TOOLKIT_UI_MODELS: ModelArch[] = [
         <p>
           Prior preservation: add a second dataset of ordinary captioned sprites and tick Regularization. Validation:
           set model_kwargs.val_dir to a folder of held-out sprites; the loss is logged at every save.
+        </p>
+        <p>
+          Adapter scale: the toolkit keeps alpha at the rank for this arch, so Network Alpha has no effect. Set
+          model_kwargs.alpha (scale alpha / rank) or model_kwargs.rslora: true with an alpha (scale alpha /
+          sqrt(rank)) in the Advanced (YAML) view. rsLoRA files store alpha x sqrt(rank) as their alpha, so they load
+          unchanged everywhere.
         </p>
       </div>
     ),

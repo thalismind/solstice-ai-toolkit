@@ -15,9 +15,11 @@ reference trainer, train_lora.py:
   condition_noisy_latents            mirrors half the batch (--flip 1), never sprites with writing (_NO_FLIP)
   get_noise_prediction               self-conditioning on half the batch, bf16 autocast over fp32 weights
   get_loss_target / scale_loss       target eps - x0, weighted by the base model's outline-ring weights
-  network setter                     keeps only the --blocks / --layers targets, A ~ N(0, 1/in) as LoRALinear
+  network setter                     keeps only the --blocks / --layers targets, A ~ N(0, 1/in) as LoRALinear,
+                                     adapter scale alpha / rank, or alpha / sqrt(rank) with --rslora
   save_lora / load_lora              <module>.A / <module>.B with solstice_metadata.lora_metadata (the file
-                                     train_lora.py writes), plus the held-out validation loss at every save
+                                     train_lora.py writes, rsLoRA alpha convention included), plus the held-out
+                                     validation loss at every save
   generate_single_image              generate.sample (30 Heun steps, CFG 4 to t = 0.75, self-conditioning)
 """
 
@@ -48,14 +50,18 @@ SOLSTICE_FILES = ("model.py", "generate.py", "solstice_metadata.py", "train_lora
 # model_kwargs and their defaults (README: "model_kwargs")
 DEFAULTS = {
     "solstice_dir": None,        # folder with model.py / generate.py / solstice_metadata.py / train_lora.py
-    "release": DEFAULT_RELEASE,  # pytorch/<release>/teacher.safetensors and configs/<release>.json in that folder
+    "release": DEFAULT_RELEASE,  # train_lora.py --model: d62-1211 (beta) | d62-1224 (1.0) | ...; its teacher and config
+    "revision": None,            # Hugging Face branch / tag / commit of name_or_path (default: main)
     "checkpoint": None,          # any Solstice teacher .safetensors instead (absolute, or relative to solstice_dir)
     "config": None,              # model config for `checkpoint` (default: the file's "config" metadata)
     "text_encoder": None,        # generate.py --text-encoder: t5gemma (default), t5gemma-fp8, a repo id or folder
     "text_encoder_dtype": None,  # bf16 (GPU default) | fp8 | fp32; model.quantize_te: true also means fp8
     "text_device": None,         # where the text encoder runs (default: the training device)
     "blocks": "all+pix",         # train_lora.py --blocks: all | outer | core | all+pix
-    "layers": "attn+mlp",        # train_lora.py --layers: attn+mlp | cross
+    "layers": "attn+mlp",        # train_lora.py --layers: attn+mlp | cross | cross+pixfull
+    "alpha": None,               # train_lora.py --alpha: adapter scale alpha / rank (default: the rank, scale 1)
+    "rslora": False,             # train_lora.py --rslora: scale alpha / sqrt(rank); needs alpha; the file stores
+                                 # alpha * sqrt(rank) as its alpha, so every loader's alpha / rank gives that scale
     "flip": True,                # train_lora.py --flip: mirror half the sprites, side words swapped
     "self_cond": True,           # self-conditioning on half of each training batch (as the teacher was trained)
     "precision": "bf16",         # bf16 autocast over fp32 weights (train_lora.py default) | fp32
@@ -74,6 +80,26 @@ DEFAULTS = {
 # ai-toolkit lr_scheduler -> the kohya name train_lora.py writes
 SCHEDULERS = {"constant_with_warmup": "constant_with_warmup", "constant": "constant", "cosine": "cosine",
               "linear": "linear", "cosine_with_restarts": "cosine_with_restarts"}
+
+
+def lora_alpha(rank, alpha=None, rslora=False):
+    """The alpha the adapters use and the file records, as train_lora.lora_alpha: plain LoRA alpha (default: the
+    rank), scale alpha / rank; rsLoRA (Kalajdzievski 2023) scale alpha / sqrt(rank), stored as alpha * sqrt(rank) so
+    alpha' / rank = alpha / sqrt(rank) for every loader (W += strength * alpha / rank * B @ A)."""
+    if rslora:
+        if not alpha:
+            raise ValueError("model_kwargs.rslora needs an explicit model_kwargs.alpha (the scale is alpha / sqrt(rank))")
+        return float(alpha) * math.sqrt(rank)
+    return alpha or rank
+
+
+def release_files(TL, release):
+    """(teacher, config) paths of a release inside a Solstice folder: train_lora.MODELS when it knows the release
+    (d62-1224 uses configs/d62-1211.json), else pytorch/<release>/teacher.safetensors and configs/<release>.json."""
+    models = getattr(TL, "MODELS", {}) or {}
+    if release in models:
+        return models[release]
+    return f"pytorch/{release}/teacher.safetensors", f"configs/{release}.json"
 
 
 def _import_solstice(folder: Path):
@@ -98,15 +124,15 @@ def _import_solstice(folder: Path):
     return G, M, SM, TL
 
 
-def _resolve_repo(name_or_path: str, release: str) -> Path:
+def _resolve_repo(name_or_path: str, release: str, revision: Optional[str] = None) -> Path:
     """A local Solstice folder as is; otherwise a Hugging Face repo id, downloaded once (code, configs and the
-    release's teacher only)."""
+    release's teacher only), at `revision` (default: main)."""
     p = Path(os.path.expanduser(name_or_path or ""))
     if p.is_dir():
         return p
     from huggingface_hub import snapshot_download
     patterns = list(SOLSTICE_FILES) + ["config.json", "configs/*.json", f"pytorch/{release}/teacher.safetensors"]
-    return Path(snapshot_download(name_or_path, allow_patterns=patterns))
+    return Path(snapshot_download(name_or_path, allow_patterns=patterns, revision=revision or None))
 
 
 class _Options(dict):
@@ -244,6 +270,8 @@ class SolsticeModel(BaseModel):
         if unknown:
             raise ValueError(f"unknown Solstice model_kwargs {sorted(unknown)}; known: {sorted(DEFAULTS)}")
         self.opts = _Options({**DEFAULTS, **(model_config.model_kwargs or {})})
+        if self.opts.rslora and not self.opts.alpha:
+            raise ValueError("model_kwargs.rslora needs an explicit model_kwargs.alpha (the scale is alpha / sqrt(rank))")
         self._te_cache = {}
         self._step = None          # per-step state: (batch, flip mask, loss weights)
         self._network_ready = set()
@@ -273,9 +301,20 @@ class SolsticeModel(BaseModel):
 
     def _prepare_network(self, net):
         TL = self.TL
+        if self.opts.blocks not in TL.BLOCKS or self.opts.layers not in TL.LAYERS:
+            raise ValueError(f"blocks {self.opts.blocks!r} / layers {self.opts.layers!r}: this Solstice folder's "
+                             f"train_lora.py knows blocks {sorted(TL.BLOCKS)} and layers {sorted(TL.LAYERS)}")
         stacks, names = TL.BLOCKS[self.opts.blocks], TL.LAYERS[self.opts.layers]
-        keep = [l for l in net.unet_loras
-                if self._module_name(l).split(".")[0] in stacks and any(self._module_name(l).endswith("." + k) for k in names)]
+        # train_lora.FULL_STACKS: stacks that get every attn+mlp linear under this layer choice (cross+pixfull)
+        full = (getattr(TL, "FULL_STACKS", {}) or {}).get(self.opts.layers, ())
+
+        def wanted(l):
+            name = self._module_name(l)
+            stack = name.split(".")[0]
+            return stack in stacks and any(name.endswith("." + k)
+                                           for k in (TL.LAYERS["attn+mlp"] if stack in full else names))
+
+        keep = [l for l in net.unet_loras if wanted(l)]
         dropped = len(net.unet_loras) - len(keep)
         net.unet_loras = keep
         if getattr(net, "text_encoder_loras", None):
@@ -287,12 +326,21 @@ class SolsticeModel(BaseModel):
                     w = l.lora_down.weight
                     w.copy_(torch.randn(w.shape, generator=g) / math.sqrt(w.shape[1]))
                     l.lora_up.weight.zero_()
+        # the toolkit's peft format pins alpha to the rank (network.linear_alpha is ignored for this arch); the
+        # scale comes from model_kwargs.alpha / rslora instead, as train_lora.py --alpha / --rslora
+        rank = int(getattr(net, "lora_dim", None) or 16)
+        alpha = lora_alpha(rank, self.opts.alpha, self.opts.rslora)
+        self.lora_alpha_value = alpha
+        for l in keep:
+            l._set_runtime_scale(float(alpha) / rank)
+            l.alpha = torch.tensor(float(alpha))   # a registered buffer (int64 when alpha was the rank)
         # merging adapters into the weights for previews and back out again changes the fp32 base weights by
         # rounding each time; previews run with the adapters unmerged instead (the model is small)
         net.can_merge_in = False
-        rank = getattr(net, "lora_dim", None)
+        scale = (f"rsLoRA alpha {self.opts.alpha:g} / sqrt({rank}) = scale {alpha / rank:.4g}, saved as alpha {alpha:.6g}"
+                 if self.opts.rslora else f"alpha {alpha:g}, scale {float(alpha) / rank:.4g}")
         print(f"Solstice LoRA: {len(keep)} adapted layers (--blocks {self.opts.blocks} --layers {self.opts.layers}, "
-              f"rank {rank}), {dropped} other DiTBlock linears left out", flush=True)
+              f"rank {rank}, {scale}), {dropped} other DiTBlock linears left out", flush=True)
 
     # --- loading --------------------------------------------------------------------------------------------------
     @staticmethod
@@ -308,7 +356,7 @@ class SolsticeModel(BaseModel):
         if o.solstice_dir:
             folder = Path(os.path.expanduser(o.solstice_dir))
         else:
-            folder = _resolve_repo(self.model_config.name_or_path or DEFAULT_REPO, o.release)
+            folder = _resolve_repo(self.model_config.name_or_path or DEFAULT_REPO, o.release, o.revision)
         G, M, SM, TL = _import_solstice(folder)
         self.G, self.M, self.SM, self.TL = G, M, SM, TL
         self.solstice_dir = folder
@@ -324,8 +372,12 @@ class SolsticeModel(BaseModel):
             self.base_name = TL.teacher_name(ck_meta)
             self.base_hash = ck_meta.get("sshs_model_hash") or SM.data_hash(ck)
         else:
-            ck = folder / "pytorch" / o.release / "teacher.safetensors"
-            config = o.config or f"configs/{o.release}.json"
+            weights, release_config = release_files(TL, o.release)
+            ck = folder / weights
+            if not ck.is_file():
+                raise FileNotFoundError(f"{ck} not found: release {o.release!r} is not in this Solstice folder (use a "
+                                        "newer copy, model_kwargs.revision, or model_kwargs.checkpoint)")
+            config = o.config or release_config
             header, _ = SM.read_header(ck)
             ck_meta = header.get("__metadata__") or {}
             self.base_name, self.base_hash = f"{o.release} teacher", None
@@ -666,6 +718,7 @@ class SolsticeModel(BaseModel):
         reg_sets = [d for d in datasets if d.is_reg]
         trig = self._trigger()
         rank = int(getattr(self.network, "lora_dim", None) or getattr(nc, "linear", 16) or 16)
+        alpha = lora_alpha(rank, o.alpha, o.rslora)
         sched = getattr(tc, "lr_scheduler", None)
         sparams = dict(getattr(tc, "lr_scheduler_params", None) or {})
         warmup = sparams.get("num_warmup_steps") if sched == "constant_with_warmup" else None
@@ -674,7 +727,7 @@ class SolsticeModel(BaseModel):
         counts = [_png_count(d.folder_path) for d in train_sets]
         reg_counts = [_png_count(d.folder_path) for d in reg_sets]
         meta = dict(
-            base=self.base_name, base_hash=self.base_hash, rank=rank, alpha=rank, blocks=o.blocks, layers=o.layers,
+            base=self.base_name, base_hash=self.base_hash, rank=rank, alpha=alpha, blocks=o.blocks, layers=o.layers,
             trigger=trig, train_sprites=sum(c or 0 for c in counts) or None, train_steps=step,
             prior_frac=0.5 if reg_sets else 0.0, prior_images=sum(c or 0 for c in reg_counts) if reg_sets else None,
             lr=getattr(tc, "lr", None), warmup=warmup,
@@ -689,16 +742,33 @@ class SolsticeModel(BaseModel):
             init_b=0.0, init_compensate=False,
             caption=TL.template(TL.with_trigger(trig, "<caption>")),
             val_loss=val_loss,
+            **self._init_lora_meta(nc),
         )
+        if o.rslora:   # train_lora.py --rslora: the file's alpha is alpha * sqrt(rank); these record the choice
+            meta.update(rslora="true", rslora_alpha=f"{float(o.alpha):g}")
         if save_dtype == torch.bfloat16:
             meta["save_dtype"] = "bf16"
         elif save_dtype == torch.float16:
             meta["save_dtype"] = "fp16"
         return meta
 
+    def _init_lora_meta(self, nc):
+        """network.pretrained_lora_path is train_lora.py --init-lora (a warm start): the parent's file name and
+        tensor-data hash, never its path. The toolkit counts the continuation's steps from 0."""
+        path = getattr(nc, "pretrained_lora_path", None)
+        if not path or not Path(path).is_file():
+            return {}
+        cache = self.__dict__.setdefault("_init_lora_cache", {})
+        if path not in cache:
+            header, _ = self.SM.read_header(Path(path))
+            m = header.get("__metadata__") or {}
+            cache[path] = dict(init_lora=Path(path).name, init_lora_hash=m.get("sshs_model_hash") or self.SM.data_hash(Path(path)))
+        return cache[path]
+
     def save_lora(self, state_dict, output_path, metadata):
         """Write the file train_lora.py writes: <module>.A [rank, in] and <module>.B [out, rank] (peft lora_A /
-        lora_B, alpha = rank), with solstice_metadata.lora_metadata. Local paths never enter the file."""
+        lora_B), with solstice_metadata.lora_metadata: alpha = model_kwargs.alpha (default the rank), or
+        alpha * sqrt(rank) with rslora. Local paths never enter the file."""
         tensors = {}
         for k, v in state_dict.items():
             name = k
@@ -751,7 +821,10 @@ class SolsticeModel(BaseModel):
     def load_lora(self, path):
         """A Solstice LoRA file (ours or train_lora.py's) as the toolkit's peft keys, for resuming or
         network.pretrained_lora_path."""
+        from safetensors import safe_open
         from safetensors.torch import load_file
+        with safe_open(str(path), framework="pt", device="cpu") as f:
+            self._check_lora_scale(path, dict(f.metadata() or {}))
         sd = load_file(str(path))
         out = {}
         for k, v in sd.items():
@@ -762,6 +835,23 @@ class SolsticeModel(BaseModel):
             else:
                 out[k] = v
         return out
+
+    def _check_lora_scale(self, path, m):
+        """A Solstice LoRA continued here must have this job's adapter scale, blocks and layers (train_lora.py
+        load_init_lora's check): a train_lora.py --rslora file needs rslora: true and the same alpha."""
+        if m.get("format") != getattr(self.SM, "LORA_FORMAT", None) or not m.get("rank") or not m.get("alpha"):
+            return
+        o = self.opts
+        f_rank, f_alpha = int(m["rank"]), float(m["alpha"])
+        want = float(lora_alpha(f_rank, o.alpha, o.rslora))
+        if abs(f_alpha - want) > 1e-6 * max(1.0, want):
+            hint = (f" (an rsLoRA file: set model_kwargs rslora: true, alpha: {m['rslora_alpha']})"
+                    if m.get("rslora_alpha") else f" (set model_kwargs alpha: {f_alpha:g}, rslora: false)")
+            raise ValueError(f"{Path(path).name}: rank {f_rank} / alpha {f_alpha:g} does not match this job's scale "
+                             f"(alpha {o.alpha}, rslora {bool(o.rslora)} -> alpha {want:g}){hint}")
+        if (m.get("blocks"), m.get("layers")) != (o.blocks, o.layers):
+            raise ValueError(f"{Path(path).name}: blocks {m.get('blocks')} / layers {m.get('layers')} do not match "
+                             f"model_kwargs blocks {o.blocks} / layers {o.layers}")
 
     # --- bookkeeping ---------------------------------------------------------------------------------------------
     def get_model_has_grad(self):
