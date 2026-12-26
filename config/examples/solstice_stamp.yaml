@@ -20,7 +20,7 @@ config:
       network:
         type: lora
         linear: 16
-        linear_alpha: 16
+        linear_alpha: 16       # ignored for Solstice (peft layout); the scale is model_kwargs.alpha / rslora
       save:
         dtype: fp32            # train_lora.py's default; bf16 halves the file
         save_every: 250
@@ -66,9 +66,12 @@ config:
         quantize: false
         quantize_te: false             # true: T5Gemma in fp8 (2.6 GB instead of 5.2 GB)
         model_kwargs:
-          release: d62-1211
+          release: d62-1211            # train_lora.py --model: d62-1211 (beta) | d62-1224 (1.0)
+          # revision: main             # Hugging Face branch / tag of name_or_path holding the release
           blocks: all+pix
-          layers: attn+mlp
+          layers: attn+mlp             # | cross | cross+pixfull
+          # alpha: 16                  # train_lora.py --alpha (default: the rank, scale 1)
+          # rslora: true               # train_lora.py --rslora: scale alpha / sqrt(rank); needs alpha
           seed: 0
           val_dir: /path/to/aitk-data/stamp/val
           val_max: 64

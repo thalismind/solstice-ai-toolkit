@@ -27,8 +27,11 @@ the reference trainer like this:
 | Self-conditioning on half of each batch, bf16 autocast over fp32 weights | `get_noise_prediction` |
 | Loss weights: outline ring and background | `get_loss_target` and `scale_loss` |
 | Logit-normal t (`--flow-shift`) | `timestep_type: sigmoid` (`model_kwargs.flow_shift`) |
-| `--blocks all+pix --layers attn+mlp`, A ~ N(0, 1/in), B = 0 | the LoRA network is filtered to the same 144 layers and A is re-drawn |
-| `<module>.A` / `<module>.B`, `solstice_metadata.lora_metadata` | `save_lora` / `load_lora` hooks |
+| `--model d62-1211` / `--model d62-1224` (1.0) | `model_kwargs.release` (the teacher and config come from `train_lora.MODELS`) |
+| `--blocks all+pix --layers attn+mlp`, A ~ N(0, 1/in), B = 0 | the LoRA network is filtered to the same 144 layers and A is re-drawn. `--layers cross` and `cross+pixfull` pick the same layers as the trainer |
+| `--alpha`, `--rslora` (scale alpha / sqrt(rank)) | `model_kwargs.alpha` / `rslora`: the same adapter scale, the same saved alpha (see Adapter scale) |
+| `<module>.A` / `<module>.B`, `solstice_metadata.lora_metadata` | `save_lora` / `load_lora` hooks, with the same metadata keys (`rslora`, `rslora_alpha` included) |
+| `--init-lora` warm start | `network.pretrained_lora_path`. The file must have this job's scale, blocks and layers; `init_lora` and `init_lora_hash` go into the metadata |
 | `--prior-dir`, `--prior-frac 0.5` | a second dataset with `is_reg: true` (see the differences below) |
 | `--val-frac`, `--eval-every`, `val_best.json` | `model_kwargs.val_dir`: `train_lora.fixed_eval` at every save. It writes `solstice_val.jsonl` and `solstice_val_best.json` and logs `solstice/val` |
 | Previews: 30 Heun steps, CFG 4 to t = 0.75 | `generate_single_image` runs `generate.sample` and shows an 8x nearest upscale over grey |
@@ -92,11 +95,13 @@ python scripts/prepare_dataset.py my-set/prior data/my-set/prior                
 python run.py config/examples/solstice_stamp.yaml
 ```
 
+`config/examples/solstice_rslora_d62-1224.yaml` trains on the 1.0 release (`d62-1224`) at rank 128 with rsLoRA.
+
 The LoRA files are written to `output/<name>/<name>_000000250.safetensors` and so on, with the final one at
 `output/<name>/<name>.safetensors`. Use them with:
 
 ```bash
-python generate.py pytorch/d62-1211/teacher.safetensors --lora output/<name>/<name>.safetensors \
+python generate.py pytorch/<release>/teacher.safetensors --lora output/<name>/<name>.safetensors \
     --prompt "postage stamp, red apple" --output apple.png
 ```
 
@@ -104,16 +109,44 @@ python generate.py pytorch/d62-1211/teacher.safetensors --lora output/<name>/<na
 
 | key | default | meaning |
 |---|---|---|
-| `release` | `d62-1211` | which `pytorch/<release>/teacher.safetensors` and `configs/<release>.json` to use |
+| `release` | `d62-1211` | the teacher to train on, as `train_lora.py --model`: `d62-1211` (beta) or `d62-1224` (1.0). A LoRA fits the release it was trained on |
+| `revision` | – | a branch, tag or commit of the Hugging Face repo in `name_or_path` (default: main), for a release that is not on main |
 | `checkpoint`, `config` | – | any Solstice teacher file instead (for example one you fine-tuned). The config comes from its metadata or from `config` |
 | `solstice_dir` | – | a local Solstice repository folder for the code, instead of `name_or_path` |
 | `text_encoder`, `text_encoder_dtype`, `text_device` | `t5gemma`, bf16, training device | `fp8` (2.6 GB) or `text_device: cpu`. `model.quantize_te: true` also means fp8 |
-| `blocks`, `layers` | `all+pix`, `attn+mlp` | the same as `train_lora.py --blocks` / `--layers` |
+| `blocks`, `layers` | `all+pix`, `attn+mlp` | the same as `train_lora.py --blocks` / `--layers` (`attn+mlp`, `cross` or `cross+pixfull`) |
+| `alpha` | the rank | `train_lora.py --alpha`: adapter scale alpha / rank. `network.linear_alpha` has no effect for this arch |
+| `rslora` | false | `train_lora.py --rslora`: scale alpha / sqrt(rank). Needs `alpha` |
 | `flip` | `true` | mirrored training with side words swapped. Leave the datasets' `flip_x` off |
 | `val_dir`, `val_max` | –, 256 | held-out sprites scored at every save (fixed noise, t = 0.1 ... 0.9) |
 | `flow_shift`, `precision`, `seed`, `lora_init`, `self_cond` | 1.0, bf16, 0, solstice, true | as in `train_lora.py` |
 | `sampler`, `preview_scale`, `preview_background` | heun, 8, grey | previews (`transparent` keeps RGBA when `sample.format: png`) |
 | `resume_metadata` | true | also writes the `training_info` key, so a stopped job resumes at its step |
+
+### Adapter scale and rsLoRA
+
+The toolkit saves this arch's LoRAs in the peft layout, which pins alpha to the rank, so `network.linear_alpha` is
+ignored. The extension sets the scale itself, the same way `train_lora.py` does:
+
+- Plain LoRA: scale `alpha / rank`, with `model_kwargs.alpha` defaulting to the rank (scale 1).
+- rsLoRA (`model_kwargs.rslora: true`, rank-stabilised LoRA, Kalajdzievski 2023): scale `alpha / sqrt(rank)`, which keeps the
+  size of the update steadier as the rank grows. `alpha` is required. The file stores `alpha * sqrt(rank)` as its
+  `alpha` and `ss_network_alpha`, so every loader's `alpha / rank` gives the trained scale with no code change.
+  `rslora: "true"` and `rslora_alpha` (the alpha you set) record the choice.
+
+```yaml
+      network:
+        type: lora
+        linear: 128
+        linear_alpha: 128      # ignored for Solstice; the scale comes from model_kwargs
+      model:
+        model_kwargs:
+          rslora: true
+          alpha: 4             # scale 4 / sqrt(128); the file's alpha is 4 * sqrt(128) = 45.25
+```
+
+A file from either trainer continues in the other: with `network.pretrained_lora_path`, the job's `alpha` and `rslora`
+must give the file's scale, or the job stops with the settings to use.
 
 ## Train from the web UI
 
@@ -124,8 +157,10 @@ The UI loads `extensions/solstice/ui.tsx` at runtime, so you don't need to rebui
    16, lr 2e-4, batch 16, AdamW (0.9, 0.99) with no weight decay, constant lr with 100 warmup steps, fp32, resolution
    32, caption dropout 0.1, 30-step previews at CFG 4 saved as PNG.
 3. Set the trigger word and the dataset folder. For prior preservation, add a second dataset and tick
-   *Regularization*. Use the *LoRA blocks*, *Text encoder* and *Mirror sprites* selects for the main options.
-4. For validation, open the Advanced (YAML) view and add `val_dir` under `model.model_kwargs`.
+   *Regularization*. Use the *Solstice release*, *LoRA blocks*, *LoRA layers*, *Text encoder* and *Mirror sprites*
+   selects for the main options.
+4. For validation, open the Advanced (YAML) view and add `val_dir` under `model.model_kwargs`. Set `alpha` and
+   `rslora` there too; the form's Network Alpha field has no effect for Solstice.
 
 The UI's resolution checkboxes start at 256. The arch default sets `[32]`, and ticking a larger value still trains
 the sprites at 32x32, because the toolkit never upscales.
@@ -141,7 +176,15 @@ the sprites at 32x32, because the toolkit never upscales.
 - `cache_text_embeddings: true` is not recommended. The toolkit's cached dropout embedding is "trigger" instead of
   the empty prompt, and the model already caches encodings in memory.
 - Trigger-only captions (empty `.txt`) are treated as dropped captions.
-- No `torch.compile`. The model is small, and the toolkit's compile option is untested with it.
+- No `torch.compile` (`train_lora.py --compile`). The model is small, and the toolkit's compile option is untested
+  with it. Compiling changes speed only, not the LoRA file.
+- `lr_scheduler: cosine` decays to 0; `train_lora.py --cosine` decays to 0.1x the lr.
+- A warm start counts its steps from 0, so `train_steps` is the continuation's steps (`train_lora.py --init-lora`
+  counts from the parent's step).
+- Not ported: double-ended sliders (`--neg-dir`), tileset batches (`--set-batch`, `--consistency`), non-zero B init
+  (`--init-b`, `--init-compensate`). Train those with `train_lora.py`.
+- After training, `train_lora.py scan` (validation loss per strength, untriggered leak) and `train_lora.py leak`
+  (base drift) work on the extension's files unchanged.
 
 ## Tests
 
@@ -149,6 +192,11 @@ the sprites at 32x32, because the toolkit never upscales.
 AITK_DIR=/path/to/ai-toolkit SOLSTICE_DIR=/path/to/solstice-62m-pixel-art \
     /path/to/ai-toolkit/venv/bin/python -m pytest tests -q
 ```
+
+The tests run on the CPU. They include a check that an adapter saved by the extension (plain and rsLoRA, several
+ranks) merges through `generate.py`'s `merge_lora` with the scale it trained at, to the same weights as
+`train_lora.py`'s file for the same A and B, and that the LoRA layers match `train_lora.py` for each `--blocks` /
+`--layers` choice.
 
 `scripts/compare_sheet.py` draws reference and ai-toolkit LoRAs side by side through `generate.py`'s own LoRA merge.
 Run it from a Solstice repository folder.

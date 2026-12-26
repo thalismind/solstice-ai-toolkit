@@ -1,0 +1,93 @@
+# Solstice-62M 1.0 (d62-1224) LoRA at rank 128 with rsLoRA, matching:
+#   train_lora.py train --model d62-1224 --data my-set/train --trigger "my style" --prior-dir my-set/prior \
+#     --prior-frac 0.5 --val-frac 0.10 --val-max 64 --eval-every 250 --lr 2e-4 --steps 1500 --rank 128 \
+#     --rslora --alpha 4 --blocks all+pix --batch 16 --warmup 100 --seed 0
+# rsLoRA scales the adapters by alpha / sqrt(rank) (here 4 / sqrt(128) = 0.354) instead of alpha / rank. The file
+# stores alpha * sqrt(rank) = 45.25 as its alpha, so generate.py, the ComfyUI nodes and train_lora.py load it with
+# the trained scale. The alpha here is an example, not a tuned value.
+# Prepare the folders as in solstice_stamp.yaml (scripts/prepare_dataset.py).
+job: extension
+config:
+  name: solstice_rslora
+  process:
+    - type: diffusion_trainer
+      training_folder: output
+      device: cuda
+      trigger_word: my style
+      performance_log_every: 50
+      network:
+        type: lora
+        linear: 128
+        linear_alpha: 128      # ignored for Solstice (peft layout); the scale is model_kwargs.alpha / rslora
+      save:
+        dtype: fp32
+        save_every: 250
+        max_step_saves_to_keep: 10
+      datasets:
+        - folder_path: /path/to/aitk-data/my-set/train
+          caption_ext: txt
+          caption_dropout_rate: 0.1
+          resolution: [32]
+          flip_x: false
+        - folder_path: /path/to/aitk-data/my-set/prior
+          caption_ext: txt
+          caption_dropout_rate: 0.1
+          resolution: [32]
+          is_reg: true
+          flip_x: false
+      train:
+        batch_size: 16
+        steps: 1500
+        gradient_accumulation: 1
+        train_unet: true
+        train_text_encoder: false
+        gradient_checkpointing: false
+        noise_scheduler: flowmatch
+        timestep_type: sigmoid
+        content_or_style: balanced
+        optimizer: adamw
+        optimizer_params:
+          weight_decay: 0.0
+          betas: [0.9, 0.99]
+        lr: 0.0002
+        lr_scheduler: constant_with_warmup
+        lr_scheduler_params:
+          num_warmup_steps: 100
+        max_grad_norm: 1.0
+        dtype: fp32
+        cache_text_embeddings: false
+        disable_sampling: false
+        skip_first_sample: false
+      model:
+        arch: solstice
+        name_or_path: ThalisAI/solstice-62m-pixel-art   # or a local Solstice repository folder
+        quantize: false
+        quantize_te: false
+        model_kwargs:
+          release: d62-1224            # Solstice 62M 1.0
+          # revision: main             # set if the release is on another branch or tag of the repo
+          blocks: all+pix
+          layers: attn+mlp
+          rslora: true
+          alpha: 4
+          seed: 0
+          val_dir: /path/to/aitk-data/my-set/val
+          val_max: 64
+      sample:
+        sampler: flowmatch
+        sample_every: 250
+        format: png
+        width: 256
+        height: 256
+        sample_steps: 30
+        guidance_scale: 4
+        neg: ""
+        seed: 42
+        walk_seed: false
+        samples:
+          - prompt: "[trigger], round red apple with a brown stem and one green leaf, front view"
+          - prompt: "[trigger], orange cat with a white chest, sitting, side view, facing left"
+          - prompt: "round red apple with a brown stem and one green leaf, front view"
+meta:
+  name: "[name]"
+  version: "1.0"
