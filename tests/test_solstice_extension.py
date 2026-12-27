@@ -122,7 +122,7 @@ def test_release_files(ext):
     SMod, TL = ext[0], ext[4]
     if "d62-1224" not in getattr(TL, "MODELS", {}):
         pytest.skip("this Solstice folder predates d62-1224")
-    assert SMod.release_files(TL, "d62-1224") == ("pytorch/d62-1224/teacher.safetensors", "configs/d62-1211.json")
+    assert SMod.release_files(TL, "d62-1224") == ("pytorch/d62-1224/teacher.safetensors", "configs/d62-1224.json")
     assert SMod.release_files(TL, "d62-1211") == ("pytorch/d62-1211/teacher.safetensors", "configs/d62-1211.json")
     assert SMod.release_files(TL, "x99-0101") == ("pytorch/x99-0101/teacher.safetensors", "configs/x99-0101.json")
 

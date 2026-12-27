@@ -109,7 +109,7 @@ python generate.py pytorch/<release>/teacher.safetensors --lora output/<name>/<n
 
 | key | default | meaning |
 |---|---|---|
-| `release` | `d62-1211` | the teacher to train on, as `train_lora.py --model`: `d62-1211` (beta) or `d62-1224` (1.0). A LoRA fits the release it was trained on |
+| `release` | `d62-1224` | the teacher to train on, as `train_lora.py --model`: `d62-1211` (beta) or `d62-1224` (1.0). A LoRA fits the release it was trained on |
 | `revision` | – | a branch, tag or commit of the Hugging Face repo in `name_or_path` (default: main), for a release that is not on main |
 | `checkpoint`, `config` | – | any Solstice teacher file instead (for example one you fine-tuned). The config comes from its metadata or from `config` |
 | `solstice_dir` | – | a local Solstice repository folder for the code, instead of `name_or_path` |

@@ -23,7 +23,7 @@ const solsticeOptions: CustomModelOption[] = [
       { value: 'd62-1211', label: 'd62-1211 (beta)' },
       { value: 'd62-1224', label: 'd62-1224 (1.0)' },
     ],
-    getValue: config => kw(config).release || 'd62-1211',
+    getValue: config => kw(config).release || 'd62-1224',
     onChange: (value, config, setJobConfig) => setKw(config, setJobConfig, 'release', value),
     doc: {
       title: 'Solstice release',
@@ -111,7 +111,7 @@ export const AI_TOOLKIT_UI_MODELS: ModelArch[] = [
       'config.process[0].model.name_or_path': ['ThalisAI/solstice-62m-pixel-art', ''],
       'config.process[0].model.quantize': [false, false],
       'config.process[0].model.quantize_te': [false, false],
-      'config.process[0].model.model_kwargs': [{ release: 'd62-1211', blocks: 'all+pix' }, {}],
+      'config.process[0].model.model_kwargs': [{ release: 'd62-1224', blocks: 'all+pix' }, {}],
       'config.process[0].train.dtype': ['fp32', 'bf16'],
       'config.process[0].train.timestep_type': ['sigmoid', 'sigmoid'],
       'config.process[0].train.content_or_style': ['balanced', 'balanced'],

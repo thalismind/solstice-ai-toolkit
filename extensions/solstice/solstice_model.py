@@ -44,7 +44,7 @@ from toolkit.models.FakeVAE import FakeVAE
 from toolkit.samplers.custom_flowmatch_sampler import CustomFlowMatchEulerDiscreteScheduler
 
 DEFAULT_REPO = "ThalisAI/solstice-62m-pixel-art"
-DEFAULT_RELEASE = "d62-1211"
+DEFAULT_RELEASE = "d62-1224"
 SOLSTICE_FILES = ("model.py", "generate.py", "solstice_metadata.py", "train_lora.py")
 
 # model_kwargs and their defaults (README: "model_kwargs")
@@ -95,7 +95,7 @@ def lora_alpha(rank, alpha=None, rslora=False):
 
 def release_files(TL, release):
     """(teacher, config) paths of a release inside a Solstice folder: train_lora.MODELS when it knows the release
-    (d62-1224 uses configs/d62-1211.json), else pytorch/<release>/teacher.safetensors and configs/<release>.json."""
+    (d62-1224: configs/d62-1224.json), else pytorch/<release>/teacher.safetensors and configs/<release>.json."""
     models = getattr(TL, "MODELS", {}) or {}
     if release in models:
         return models[release]
