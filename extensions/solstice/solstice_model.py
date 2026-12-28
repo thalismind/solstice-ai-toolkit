@@ -112,7 +112,7 @@ def _import_solstice(folder: Path):
         raise FileNotFoundError(f"{folder} is not a Solstice repository folder (missing {', '.join(missing)})")
     for name in ("model", "generate", "solstice_metadata", "train_lora"):
         mod = sys.modules.get(name)
-        if mod is not None and Path(getattr(mod, "__file__", "") or "").resolve().parent != folder:
+        if mod is not None and Path(getattr(mod, "__file__", "") or "").absolute().parent != folder:
             raise ImportError(f"a module named {name!r} is already loaded from {mod.__file__}; Solstice needs "
                               f"{folder / (name + '.py')}")
     if str(folder) not in sys.path:
