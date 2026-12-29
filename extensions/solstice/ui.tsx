@@ -117,7 +117,7 @@ export const AI_TOOLKIT_UI_MODELS: ModelArch[] = [
       'config.process[0].train.content_or_style': ['balanced', 'balanced'],
       'config.process[0].train.optimizer': ['adamw', 'adamw8bit'],
       'config.process[0].train.optimizer_params': [{ weight_decay: 0, betas: [0.9, 0.99] }, { weight_decay: 1e-4 }],
-      'config.process[0].train.lr': [2e-4, 1e-4],
+      'config.process[0].train.lr': [1e-4, 1e-4],
       'config.process[0].train.lr_scheduler': ['constant_with_warmup', undefined],
       'config.process[0].train.lr_scheduler_params': [{ num_warmup_steps: 100 }, undefined],
       'config.process[0].train.max_grad_norm': [1.0, 1.0],

@@ -1,5 +1,5 @@
 # Solstice-62M 1.0 (d62-1224) LoRA on a "postage stamp" style set with train_lora.py's defaults (rank 16, alpha 16,
-# 2500 steps, lr 2e-4), matching:
+# 2500 steps, lr 1e-4), matching:
 #   train_lora.py train --data stamp/train --trigger "postage stamp" --prior-dir stamp/prior --prior-frac 0.5 \
 #     --val-frac 0.10 --val-max 64 --eval-every 250 --blocks all+pix --batch 16 --warmup 100 --seed 0
 # Prepare the folders first (captions.jsonl -> .txt, and the same held-out split as --val-frac 0.10 --seed 0):
@@ -51,7 +51,7 @@ config:
         optimizer_params:
           weight_decay: 0.0
           betas: [0.9, 0.99]
-        lr: 0.0002
+        lr: 0.0001                     # train_lora.py's default; the published 1.0 LoRAs used 2e-4
         lr_scheduler: constant_with_warmup
         lr_scheduler_params:
           num_warmup_steps: 100

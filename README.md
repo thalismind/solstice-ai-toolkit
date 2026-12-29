@@ -89,7 +89,7 @@ python scripts/prepare_dataset.py my-set/prior data/my-set/prior                
 ## Train from YAML
 
 `config/examples/solstice_stamp.yaml` is the reference recipe on the 1.0 release (`d62-1224`), with `train_lora.py`'s
-defaults: rank 16 (alpha 16), 2500 steps, lr 2e-4, batch 16, 100 warmup steps, plus `all+pix`, a prior set and validation. Edit the paths, then run:
+defaults: rank 16 (alpha 16), 2500 steps, lr 1e-4, batch 16, 100 warmup steps, plus `all+pix`, a prior set and validation. Edit the paths, then run:
 
 ```bash
 python run.py config/examples/solstice_stamp.yaml
@@ -154,7 +154,7 @@ The UI loads `extensions/solstice/ui.tsx` at runtime, so you don't need to rebui
 
 1. `cd ui && npm install && npm run build_and_start`. Keep the UI on localhost, or set `AI_TOOLKIT_AUTH`.
 2. New Job, then Model Architecture: **Solstice-62M (32px pixel art)**. Choosing it fills in the recipe defaults: release
-   d62-1224, rank 16, 2500 steps, lr 2e-4, batch 16, AdamW (0.9, 0.99) with no weight decay, constant lr with 100 warmup steps, fp32, resolution
+   d62-1224, rank 16, 2500 steps, lr 1e-4, batch 16, AdamW (0.9, 0.99) with no weight decay, constant lr with 100 warmup steps, fp32, resolution
    32, caption dropout 0.1, 30-step previews at CFG 4 saved as PNG.
 3. Set the trigger word and the dataset folder. For prior preservation, add a second dataset and tick
    *Regularization*. Use the *Solstice release*, *LoRA blocks*, *LoRA layers*, *Text encoder* and *Mirror sprites*
