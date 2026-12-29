@@ -122,7 +122,7 @@ export const AI_TOOLKIT_UI_MODELS: ModelArch[] = [
       'config.process[0].train.lr_scheduler_params': [{ num_warmup_steps: 100 }, undefined],
       'config.process[0].train.max_grad_norm': [1.0, 1.0],
       'config.process[0].train.batch_size': [16, 1],
-      'config.process[0].train.steps': [1500, 3000],
+      'config.process[0].train.steps': [2500, 3000],
       'config.process[0].train.gradient_checkpointing': [false, true],
       'config.process[0].train.cache_text_embeddings': [false, false],
       'config.process[0].network.linear': [16, 32],

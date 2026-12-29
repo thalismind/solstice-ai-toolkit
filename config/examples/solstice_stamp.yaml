@@ -1,13 +1,13 @@
-# Solstice-62M LoRA on the "postage stamp" style set, matching the reference train_lora.py run:
-#   train_lora.py train --checkpoint teacher.safetensors --config configs/d62-1211.json --data stamp/train \
-#     --trigger "postage stamp" --prior-dir stamp/prior --prior-frac 0.5 --val-frac 0.10 --val-max 64 \
-#     --eval-every 250 --lr 2e-4 --steps 1500 --rank 16 --blocks all+pix --batch 16 --warmup 100 --seed 0
+# Solstice-62M 1.0 (d62-1224) LoRA on a "postage stamp" style set with train_lora.py's defaults (rank 16, alpha 16,
+# 2500 steps, lr 2e-4), matching:
+#   train_lora.py train --data stamp/train --trigger "postage stamp" --prior-dir stamp/prior --prior-frac 0.5 \
+#     --val-frac 0.10 --val-max 64 --eval-every 250 --blocks all+pix --batch 16 --warmup 100 --seed 0
 # Prepare the folders first (captions.jsonl -> .txt, and the same held-out split as --val-frac 0.10 --seed 0):
 #   python scripts/prepare_dataset.py stamp/train /path/to/aitk-data/stamp --val-frac 0.10 --seed 0
 #   python scripts/prepare_dataset.py stamp/prior /path/to/aitk-data/stamp/prior
 # The prior is an ai-toolkit regularisation dataset (is_reg): the toolkit alternates whole batches, a training batch
-# then a prior batch, so 1500 steps here are 750 training batches of 16 (12,000 training sprites seen, as in the
-# reference's 1500 batches of 8 training + 8 prior sprites).
+# then a prior batch, so 2500 steps here are 1250 training batches of 16 (20,000 training sprites seen, as in
+# train_lora.py's 2500 batches of 8 training + 8 prior sprites).
 job: extension
 config:
   name: solstice_stamp
@@ -39,7 +39,7 @@ config:
           flip_x: false
       train:
         batch_size: 16
-        steps: 1500
+        steps: 2500
         gradient_accumulation: 1
         train_unet: true
         train_text_encoder: false
@@ -66,7 +66,7 @@ config:
         quantize: false
         quantize_te: false             # true: T5Gemma in fp8 (2.6 GB instead of 5.2 GB)
         model_kwargs:
-          release: d62-1211            # train_lora.py --model: d62-1211 (beta) | d62-1224 (1.0)
+          release: d62-1224            # train_lora.py --model: d62-1224 (1.0, default) | d62-1211 (beta)
           # revision: main             # Hugging Face branch / tag of name_or_path holding the release
           blocks: all+pix
           layers: attn+mlp             # | cross | cross+pixfull
